@@ -33,3 +33,63 @@ docker compose up
 ![](./images/home.jpg)
 ![](./images/campgrounds.jpg)
 ![](./images/register.jpg)
+
+## Pipeline script
+
+pipeline {
+    agent {
+        node {
+            label 'dev'
+        }
+    }
+
+    environment {
+        scannerHome = tool 'mysonar'
+    }
+
+    stages {
+        stage('code') {
+            steps {
+                git branch: 'main',
+                    credentialsId: 'Dev',
+                    url: 'https://github.com/SukhavasiVamsiKrishna/3-Tier-Full-Stack-yelp-camp.git'
+            }
+        }
+
+        stage('CQA') {
+            steps {
+                withSonarQubeEnv('mysonar') {
+                    sh "${scannerHome}/bin/sonar-scanner -Dsonar.projectKey=campground -Dsonar.projectName=campground"
+                }
+            }
+        }
+        stage('QualityGates') {
+            steps {
+                waitForQualityGate abortPipeline: true, credentialsId: 'sonar'
+            }
+        }
+        stage('image') {
+            steps {
+                sh "docker compose build"
+            }
+        }
+        stage('deploy') {
+            steps {
+                withCredentials([
+                string(credentialsId: 'CLOUDINARY_CLOUD_NAME', variable: 'CLOUDINARY_CLOUD_NAME'),
+                string(credentialsId: 'CLOUDINARY_KEY', variable: 'CLOUDINARY_KEY'),
+                string(credentialsId: 'CLOUDINARY_SECRET', variable: 'CLOUDINARY_SECRET'),
+                string(credentialsId: 'MAPBOX_TOKEN', variable: 'MAPBOX_TOKEN'),
+                string(credentialsId: 'DB_URL', variable: 'DB_URL')
+                ]) {
+                sh 'docker run -d --name app-cont -p 3000:3000 -e CLOUDINARY_CLOUD_NAME -e CLOUDINARY_KEY -e CLOUDINARY_SECRET -e MAPBOX_TOKEN -e DB_URL mydeployment-nodejs'
+            }
+        }
+        }
+        stage('status') {
+            steps {
+                sh 'docker compose ps'
+            }
+        }
+    }
+}
